@@ -49,7 +49,8 @@ class V12MigrationTest {
         flyway("11").migrate();
 
         try (Connection c = connect(); Statement s = c.createStatement()) {
-            s.execute("insert into users (email, password_hash, name, business_name) values ('coach@x.test', 'h', 'Coach', 'Doreen Coaching')");
+            s.execute("insert into users (email, password_hash, name, business_name, created_at) values ('coach@x.test', 'h', 'Coach', 'Doreen Coaching', '2026-01-01')");
+            s.execute("insert into users (email, password_hash, name, created_at) values ('later@x.test', 'h', 'Later', '2026-02-01')");
             s.execute("""
                     insert into customers (id, name, source, status, program, start_date, start_weight, target_weight, current_weight)
                     values ('11111111-1111-1111-1111-111111111111', 'Client', 'instagram', 'active', 'P', '2026-01-01', 80, 70, 78)""");
@@ -68,7 +69,7 @@ class V12MigrationTest {
         }
 
         Map<String, Long> before = counts();
-        assertThat(before.values()).allMatch(n -> n == 1L);
+        assertThat(before.values()).allMatch(n -> n >= 1L);
 
         flyway(null).migrate();
 
@@ -79,7 +80,7 @@ class V12MigrationTest {
                         .as("rows outside tenant #1 in " + table).isEqualTo(0L);
             }
             assertThat(strings(s, "select name from tenants")).containsExactly("Doreen Coaching");
-            assertThat(strings(s, "select platform_admin::text from users")).containsExactly("true");
+            assertThat(strings(s, "select platform_admin::text from users order by created_at")).containsExactly("true", "false");
         }
     }
 

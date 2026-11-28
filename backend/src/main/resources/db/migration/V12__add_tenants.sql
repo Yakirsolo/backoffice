@@ -38,6 +38,6 @@ create index idx_todos_tenant_id                 on todos(tenant_id);
 create index idx_expenses_tenant_id              on expenses(tenant_id);
 create index idx_signature_requests_tenant_id    on signature_requests(tenant_id);
 
--- The existing coach (the only user today) becomes the platform admin.
+-- Only the original (earliest) account becomes the platform admin; never grant it broadly.
 alter table users add column platform_admin boolean not null default false;
-update users set platform_admin = true;
+update users set platform_admin = true where id = (select id from users order by created_at limit 1);
