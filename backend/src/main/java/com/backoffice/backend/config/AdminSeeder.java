@@ -1,6 +1,7 @@
 package com.backoffice.backend.config;
 
 import com.backoffice.backend.domain.entity.AppUser;
+import com.backoffice.backend.domain.entity.Tenant;
 import com.backoffice.backend.domain.entity.UserRole;
 import com.backoffice.backend.domain.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +40,8 @@ public class AdminSeeder implements ApplicationRunner {
         admin.setPasswordHash(passwordEncoder.encode(seedPassword));
         admin.setName("Coach");
         admin.setRole(UserRole.ADMIN);
+        admin.setTenantId(Tenant.FIRST_TENANT_ID);
+        admin.setPlatformAdmin(true);
         userRepository.save(admin);
         log.info("Seeded initial admin user: {}", seedEmail);
     }
