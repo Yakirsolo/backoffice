@@ -9,6 +9,7 @@ import com.backoffice.backend.dto.platform.CreateTenantRequest;
 import com.backoffice.backend.dto.platform.TenantCreatedResponse;
 import com.backoffice.backend.exception.ApiException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -39,7 +40,13 @@ public class TenantService {
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setRole(UserRole.ADMIN);
         user.setPlatformAdmin(false);
-        user = userRepository.save(user);
+        try {
+            // Flush now so a concurrent request that slipped past existsByEmail hits the unique constraint here,
+            // inside this method: it becomes a 409 and the whole transaction (incl. the new tenant) rolls back.
+            user = userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            throw new ApiException(HttpStatus.CONFLICT, "Email already in use");
+        }
 
         return new TenantCreatedResponse(tenant.getId(), user.getId());
     }
