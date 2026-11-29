@@ -38,24 +38,39 @@ cd /home/ec2-user/app
 mkdir -p ~/backups
 sudo docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > ~/backups/pre-v12-$STAMP.dump
 ls -lh ~/backups/                       # the file must be non-trivial in size
+sha256sum ~/backups/pre-v12-$STAMP.dump | tee ~/backups/pre-v12-$STAMP.dump.sha256
 ```
 
 Copy it off the instance:
 
 ```bash
 aws s3 cp ~/backups/pre-v12-$STAMP.dump s3://<backups bucket>/pre-v12/
+aws s3 cp ~/backups/pre-v12-$STAMP.dump.sha256 s3://<backups bucket>/pre-v12/
 ```
 
 > **Don't** use the app's storage bucket. The app's IAM user (`backoffice-app-storage`) has `GetObject` and `DeleteObject` on every object there, so an app bug or leaked app key could presign or delete a full copy of all client data. Use a separate private bucket (for example `backoffice-<account-id>-backups`, same region, versioning on, public access blocked) that the app user has **no** access to. The instance role needs `s3:PutObject` on it. If that's missing, grant it as a separate, explicit IAM change. Don't continue without an off-instance copy.
 
-## 2. Check the backup restores
+## 2. Verify the backup by restoring the off-instance copy
+
+Restore from the copy **downloaded back from S3**, not the local file. That proves the copy you would actually rely on is complete and readable:
 
 ```bash
+mkdir -p ~/restore-check
+aws s3 cp s3://<backups bucket>/pre-v12/pre-v12-$STAMP.dump ~/restore-check/
+(cd ~/restore-check && sed "s#$HOME/backups/#$HOME/restore-check/#" ~/backups/pre-v12-$STAMP.dump.sha256 | sha256sum -c -)   # must print: OK
 sudo docker compose exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" rehearsal_v12'
-sudo docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d rehearsal_v12 --no-owner' < ~/backups/pre-v12-$STAMP.dump
+sudo docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d rehearsal_v12 --no-owner --exit-on-error' < ~/restore-check/pre-v12-$STAMP.dump
 ```
 
-Run the **count query** (below) against both `$POSTGRES_DB` and `rehearsal_v12`. The numbers must match.
+Run the **count query** (below) against both `$POSTGRES_DB` and `rehearsal_v12`. The numbers must match exactly.
+
+> **GATE: don't start step 3, and never merge (step 4), unless all of these are true:**
+> - [ ] the dump exists off-instance in the backups bucket
+> - [ ] the downloaded copy's `sha256sum -c` printed `OK`
+> - [ ] `pg_restore --exit-on-error` finished without errors
+> - [ ] every count in the count query matches production
+>
+> If any box is unchecked, stop. The migration doesn't proceed without a backup that has been proven restorable.
 
 ## 3. Rehearse: migrate, run the new app, roll back, roll forward
 
@@ -125,9 +140,29 @@ Merge the PR to `main`. CI builds the image and runs `docker compose pull && up 
    ```
    The old app boots on the new schema for three reasons: Flyway ignores the already-applied V12 as a "future" migration by default, Hibernate `validate` tolerates the extra columns, and the `tenant_id` defaults fill new rows.
 3. Optionally, re-point ECR `:latest` at the old digest, so a stray deploy can't undo the rollback: `aws ecr batch-get-image` with that digest, then `aws ecr put-image --image-tag latest`.
-4. Leave the schema as it is. Don't drop V12. Fix forward on a branch, then unfreeze `main`.
+4. Leave the schema as it is. Don't drop V12 or V13. Fix forward on a branch, then unfreeze `main`.
 
-Once a second tenant exists, rolling back would show every coach everyone's data, so **don't** roll back past this release. Fix forward instead.
+**Last resort, if the app can't run at all: restore the backup.** This loses every change made since the step 1 dump, so record what the coach did after that point first.
+
+```bash
+sudo docker compose stop backend
+sudo docker compose exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+sudo docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error' < ~/restore-check/pre-v12-$STAMP.dump
+# then put the OLD image back as in step 2 above, start it, and run the count query
+```
+
+## 7. Points of no return
+
+From each of these moments onward, rolling back to the pre-tenancy application is **not supported**. The only options left are fixing forward or restoring a backup, which loses data written since that backup.
+
+| # | Exact moment | How to check | What it rules out | What's still possible |
+|---|---|---|---|---|
+| 1 | The **phase 3 migration commits** in production, meaning Flyway applies the migration that drops the `tenant_id` defaults when the phase 3 release boots | `select version, success from flyway_schema_history order by installed_rank desc limit 1;` shows the phase 3 version with `success = t` | **Any pre-tenancy image** (the current `main` before this PR). Its inserts don't set `tenant_id` and fail `NOT NULL`. | Rolling back to the **phase 1 release** (this PR), because it always sets `tenant_id` explicitly. |
+| 2 | The **second tenant is created**, meaning `POST /api/v1/platform/tenants` returns 201 for the first time | `select count(*) from tenants;` > 1 | **Any pre-tenancy image.** It ignores `tenant_id` and would show every coach everyone's data. | Rolling back between tenant-aware releases (phase 1 and later). |
+
+**Required order:** deploy phase 1 (this PR), verify it, then deploy phase 3 as its **own release** with its **own fresh backup and restore gate** (steps 1 and 2 again). Only then create the second tenant (point 2). Point 1 must come before point 2, as the spec requires.
+
+Until point 1, everything in this runbook can be undone by redeploying the old image. Phase 3 needs its own runbook entry that repeats the gate above and states, before it runs: "after this deploy, rollback is only to the phase 1 release, never to the pre-tenancy one".
 
 ---
 

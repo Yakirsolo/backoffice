@@ -91,7 +91,7 @@ Today the backoffice serves exactly one coach: one seeded admin user, and every 
 
 1. **This branch:** schema (expand), app-level isolation, tenant creation endpoint, isolation tests, rollout runbook.
 2. Postgres RLS with a dedicated app role (infra plus migration).
-3. Contract: drop the `tenant_id` defaults, after phase 1 has run cleanly in production and before the second tenant is created.
+3. Contract: drop the `tenant_id` defaults, after phase 1 has run cleanly in production and before the second tenant is created. **Not backward-compatible:** once this migration commits, the pre-tenancy application can no longer run, and rollback is only to the phase 1 release. It ships as its own release behind its own verified backup and restore gate (see "Points of no return" in `docs/runbooks/2026-11-multi-tenancy-rollout.md`).
 
 ## Left to the builder
 
