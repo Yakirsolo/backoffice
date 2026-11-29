@@ -52,8 +52,16 @@ public class DocumentService {
         return new UploadUrlResponse(url, key);
     }
 
+    /** Client-facing confirm: the storage key comes from the browser, so it must be one issued for this tenant + customer. */
     @Transactional
     public DocumentResponse confirm(UUID customerId, DocumentConfirmRequest request) {
+        storageService.requireOwnedCustomerKey(request.storageKey(), customerId);
+        return confirmServerIssued(customerId, request);
+    }
+
+    /** For keys the server issued itself (signing flow) - including pre-multi-tenancy keys of in-flight links. */
+    @Transactional
+    public DocumentResponse confirmServerIssued(UUID customerId, DocumentConfirmRequest request) {
         validateUpload(request.contentType(), request.sizeBytes());
 
         CustomerDocument document = new CustomerDocument();

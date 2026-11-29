@@ -2,6 +2,7 @@ package com.backoffice.backend.service;
 
 import com.backoffice.backend.config.StorageProperties;
 import com.backoffice.backend.exception.ApiException;
+import com.backoffice.backend.tenancy.TenantContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -34,13 +35,32 @@ public class StorageService {
 
     public String buildKey(UUID customerId, String category, String fileName) {
         String safeName = fileName.replaceAll("[^a-zA-Z0-9._-]", "_");
-        return "customers/%s/%s/%s-%s".formatted(customerId, category, UUID.randomUUID(), safeName);
+        return "%scustomers/%s/%s/%s-%s".formatted(tenantPrefix(), customerId, category, UUID.randomUUID(), safeName);
     }
 
     /** Business-level (not customer-scoped) objects, e.g. expense receipts. */
     public String buildKey(String category, String fileName) {
         String safeName = fileName.replaceAll("[^a-zA-Z0-9._-]", "_");
-        return "%s/%s-%s".formatted(category, UUID.randomUUID(), safeName);
+        return "%s%s/%s-%s".formatted(tenantPrefix(), category, UUID.randomUUID(), safeName);
+    }
+
+    /** Every new object lives under its tenant: "tenants/{tenantId}/". */
+    public String tenantPrefix() {
+        return "tenants/" + TenantContext.requireTenant() + "/";
+    }
+
+    /** Rejects a client-supplied key that wasn't issued for this tenant and customer. */
+    public void requireOwnedCustomerKey(String key, UUID customerId) {
+        if (key == null || !key.startsWith(tenantPrefix() + "customers/" + customerId + "/")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid storage key");
+        }
+    }
+
+    /** Rejects a client-supplied key that wasn't issued for this tenant. */
+    public void requireOwnedTenantKey(String key) {
+        if (key == null || !key.startsWith(tenantPrefix())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid storage key");
+        }
     }
 
     public String createUploadUrl(String key, String contentType) {

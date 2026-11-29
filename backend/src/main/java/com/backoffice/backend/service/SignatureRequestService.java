@@ -3,6 +3,7 @@ package com.backoffice.backend.service;
 import com.backoffice.backend.domain.entity.DocumentType;
 import com.backoffice.backend.domain.entity.SignatureRequest;
 import com.backoffice.backend.domain.entity.SignatureRequestStatus;
+import com.backoffice.backend.domain.repository.CustomerRepository;
 import com.backoffice.backend.domain.repository.SignatureRequestRepository;
 import com.backoffice.backend.dto.document.DocumentConfirmRequest;
 import com.backoffice.backend.dto.document.DocumentResponse;
@@ -39,6 +40,7 @@ public class SignatureRequestService {
     private final SignatureRequestRepository signatureRequestRepository;
     private final StorageService storageService;
     private final DocumentService documentService;
+    private final CustomerRepository customerRepository;
 
     @Transactional
     public SignatureRequestCreatedResponse create(CreateSignatureRequestRequest request) {
@@ -79,7 +81,7 @@ public class SignatureRequestService {
         SignatureRequest signatureRequest = requirePending(token);
         String key = signatureRequest.getCustomerId() != null
                 ? storageService.buildKey(signatureRequest.getCustomerId(), "agreements", SIGNED_PDF_FILE_NAME)
-                : "leads/%s/agreements/%s-%s".formatted(signatureRequest.getId(), UUID.randomUUID(), SIGNED_PDF_FILE_NAME);
+                : storageService.tenantPrefix() + "leads/%s/agreements/%s-%s".formatted(signatureRequest.getId(), UUID.randomUUID(), SIGNED_PDF_FILE_NAME);
         String url = storageService.createUploadUrl(key, SIGNED_PDF_CONTENT_TYPE);
 
         // Persisted immediately so `complete()` never has to trust a client-supplied key/type/size.
@@ -108,7 +110,7 @@ public class SignatureRequestService {
                     SIGNED_PDF_CONTENT_TYPE,
                     sizeBytes
             );
-            DocumentResponse document = documentService.confirm(signatureRequest.getCustomerId(), documentConfirmRequest);
+            DocumentResponse document = documentService.confirmServerIssued(signatureRequest.getCustomerId(), documentConfirmRequest);
             signatureRequest.setDocumentId(document.id());
         }
 
@@ -144,6 +146,9 @@ public class SignatureRequestService {
 
     @Transactional
     public void attachToCustomer(UUID signatureRequestId, UUID customerId) {
+        if (!customerRepository.existsById(customerId)) {
+            throw new NotFoundException("Customer not found: " + customerId);
+        }
         SignatureRequest signatureRequest = signatureRequestRepository.findById(signatureRequestId)
                 .orElseThrow(() -> new NotFoundException("Agreement not found: " + signatureRequestId));
         if (signatureRequest.getStatus() != SignatureRequestStatus.signed || signatureRequest.getCustomerId() != null) {
@@ -158,7 +163,7 @@ public class SignatureRequestService {
                 signatureRequest.getContentType(),
                 signatureRequest.getSizeBytes()
         );
-        DocumentResponse document = documentService.confirm(customerId, documentConfirmRequest);
+        DocumentResponse document = documentService.confirmServerIssued(customerId, documentConfirmRequest);
 
         signatureRequest.setCustomerId(customerId);
         signatureRequest.setDocumentId(document.id());

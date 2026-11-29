@@ -38,6 +38,7 @@ public class PhotoService {
 
     @Transactional
     public PhotoResponse confirm(UUID customerId, PhotoConfirmRequest request) {
+        storageService.requireOwnedCustomerKey(request.storageKey(), customerId);
         Photo photo = new Photo();
         photo.setCustomerId(customerId);
         photo.setMeasurementId(request.measurementId());
