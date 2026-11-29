@@ -3,6 +3,7 @@ package com.backoffice.backend.tenancy;
 import com.backoffice.backend.security.UserPrincipal;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -46,6 +47,11 @@ public final class TenantContext {
     }
 
     public static <T> T callAs(UUID tenantId, Supplier<T> work) {
+        // Hibernate fixes a session's tenant when the transaction opens; switching mid-transaction would make
+        // queries filter on one tenant while new rows were stamped with another. Fail fast instead.
+        if (TransactionSynchronizationManager.isActualTransactionActive() && !tenantId.equals(current())) {
+            throw new IllegalStateException("Cannot change tenant scope inside an open transaction");
+        }
         UUID previous = EXPLICIT.get();
         EXPLICIT.set(tenantId);
         try {
@@ -64,6 +70,11 @@ public final class TenantContext {
             work.run();
             return null;
         });
+    }
+
+    /** Drops any explicit scope on this thread. Used at request boundaries (see TenantContextCleanupFilter). */
+    public static void clear() {
+        EXPLICIT.remove();
     }
 
     public static <T> T callAsRoot(Supplier<T> work) {

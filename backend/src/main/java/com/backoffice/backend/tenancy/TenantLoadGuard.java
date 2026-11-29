@@ -12,6 +12,10 @@ import java.util.UUID;
  * primary key (findById / find / lazy associations). Any tenant-owned entity loaded for a
  * different tenant is reported as "not found" — the same answer as a missing id, so another
  * tenant's ids can't even be confirmed to exist.
+ *
+ * Backstop only: TenantAwareJpaRepository.findById already uses a tenant-filtered query, so in normal
+ * use another tenant's row is simply absent. Throwing here marks the transaction rollback-only, so
+ * code that catches this cannot commit partial work (UnexpectedRollbackException instead).
  */
 public class TenantLoadGuard implements PostLoadEventListener {
 
@@ -20,7 +24,10 @@ public class TenantLoadGuard implements PostLoadEventListener {
         if (!(event.getEntity() instanceof TenantOwned owned)) {
             return;
         }
-        UUID current = TenantContext.current();
+        // The tenant the Hibernate session was opened with - what its queries filter on - not the thread's
+        // current scope, so a load can never be checked against a different tenant than the session's.
+        Object sessionTenant = event.getSession().getTenantIdentifierValue();
+        UUID current = sessionTenant instanceof UUID id ? id : TenantContext.NO_TENANT;
         if (TenantContext.ROOT.equals(current)) {
             return;
         }

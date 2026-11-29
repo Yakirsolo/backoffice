@@ -4,7 +4,6 @@ import com.backoffice.backend.domain.entity.Customer;
 import com.backoffice.backend.domain.entity.Tenant;
 import com.backoffice.backend.domain.repository.CustomerRepository;
 import com.backoffice.backend.domain.repository.TenantRepository;
-import com.backoffice.backend.exception.NotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,7 +13,6 @@ import org.springframework.test.context.ActiveProfiles;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -35,9 +33,8 @@ class TenantLoadGuardTest {
     }
 
     @Test
-    void findByIdOfOtherTenantThrowsNotFound() {
-        assertThatThrownBy(() -> TenantContext.callAs(tenantA, () -> customerRepository.findById(cB.getId())))
-                .isInstanceOf(NotFoundException.class);
+    void findByIdOfOtherTenantIsEmpty() {
+        assertThat(TenantContext.callAs(tenantA, () -> customerRepository.findById(cB.getId()))).isEmpty();
     }
 
     @Test
@@ -47,8 +44,7 @@ class TenantLoadGuardTest {
 
     @Test
     void deleteByIdOfOtherTenantLeavesRow() {
-        assertThatThrownBy(() -> TenantContext.runAs(tenantA, () -> customerRepository.deleteById(cB.getId())))
-                .isInstanceOf(NotFoundException.class);
+        TenantContext.runAs(tenantA, () -> customerRepository.deleteById(cB.getId())); // another tenant's id: a no-op
         assertThat(TenantContext.callAs(tenantB, () -> customerRepository.findById(cB.getId()))).isPresent();
     }
 
