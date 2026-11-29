@@ -1,0 +1,132 @@
+# Runbook: multi-tenancy phase 1 rollout (V12)
+
+This runbook ships migration `V12__add_tenants.sql` and the tenant-aware backend to production without losing data. It follows the spec `docs/superpowers/specs/2026-11-28-multi-tenancy-design.md` ("Production rollout").
+
+**Where commands run:** on the EC2 instance through SSM Session Manager (`aws ssm start-session --target <instance-id>`), or SSH from the admin IP, in `/home/ec2-user/app`. The Postgres container's own `$POSTGRES_USER` and `$POSTGRES_DB` are used, so no credentials are typed.
+
+**What V12 does:** it adds a `tenants` table, puts every existing row in tenant #1 (`00000000-0000-0000-0000-000000000001`), and adds `users.platform_admin`. It only adds and drops nothing. It runs as one transaction, so if anything fails, nothing changes.
+
+---
+
+## 0. Before you start
+
+- [ ] The branch is reviewed and CI is green. Don't merge yet.
+- [ ] Pick a quiet hour, when the coach isn't working.
+- [ ] Note the currently running backend image digest, so you can roll back: `sudo docker compose images backend`
+
+## 1. Back up
+
+```bash
+cd /home/ec2-user/app
+mkdir -p ~/backups
+sudo docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > ~/backups/pre-v12-$(date +%F).dump
+ls -lh ~/backups/                       # the file must be non-trivial in size
+```
+
+Copy it off the instance:
+
+```bash
+aws s3 cp ~/backups/pre-v12-$(date +%F).dump s3://<storage bucket>/backups/
+```
+
+> The instance role may not have `s3:PutObject` on `backups/`. If the copy is denied, grant it as a separate, explicit IAM change. **Don't** reuse the app's storage IAM user. Don't continue without an off-instance copy.
+
+## 2. Check the backup restores
+
+```bash
+sudo docker compose exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" rehearsal_v12'
+sudo docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d rehearsal_v12 --no-owner' < ~/backups/pre-v12-$(date +%F).dump
+```
+
+Run the **count query** (below) against both `$POSTGRES_DB` and `rehearsal_v12`. The numbers must match.
+
+## 3. Rehearse V12 on the copy
+
+Production data never leaves the instance. Copy the migration file to `~/V12__add_tenants.sql` (paste it, or scp it from the admin IP), then run it in a single transaction against the copy:
+
+```bash
+sudo docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d rehearsal_v12 -v ON_ERROR_STOP=1 -1' < ~/V12__add_tenants.sql
+```
+
+Then, against `rehearsal_v12`:
+
+- [ ] The count query gives exactly the same numbers as in step 2.
+- [ ] The tenant check query returns `0` for every table.
+- [ ] `select id, name from tenants;` returns one row: tenant #1, named after the coach's business.
+- [ ] `select email, platform_admin from users;` shows the coach with `true`.
+
+Clean up: `sudo docker compose exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" rehearsal_v12'`
+
+## 4. Deploy
+
+Merge the PR to `main`. CI builds the image and runs `docker compose pull && up -d`. Flyway applies V12 on boot. If V12 fails, Postgres rolls the whole migration back and the backend won't start, so go to step 6.
+
+## 5. Verify production
+
+- [ ] `sudo docker compose logs backend | grep -i "migrat"` shows V12 applied successfully.
+- [ ] The count query matches the step 2 numbers. A few new rows are fine if the coach was working.
+- [ ] The tenant check query returns `0` everywhere.
+- [ ] The coach logs in at https://backoffice-nutrition.duckdns.org and sees all clients, payments, meetings and documents.
+- [ ] Upload one test photo or document and download it. New files go under `tenants/<id>/...`. Then delete the test file.
+- [ ] Open an existing (pre-deploy) document. Old file paths must still work.
+
+## 6. Rollback
+
+**Allowed only while** `select count(*) from tenants;` = **1**.
+
+1. Redeploy the previous image, using the digest from step 0. The old app runs fine on the new schema, because it ignores the new columns and the `tenant_id` defaults fill them on insert.
+2. Leave the schema as it is. Don't drop V12. Fix forward.
+
+Once a second tenant exists, rolling back would show every coach everyone's data, so **don't** roll back past this release. Fix forward instead.
+
+---
+
+## Queries
+
+**Count query** (compare before and after):
+
+```sql
+select 'users' t, count(*) from users union all
+select 'customers', count(*) from customers union all
+select 'progress_measurements', count(*) from progress_measurements union all
+select 'photos', count(*) from photos union all
+select 'documents', count(*) from documents union all
+select 'payments', count(*) from payments union all
+select 'meetings', count(*) from meetings union all
+select 'timeline_events', count(*) from timeline_events union all
+select 'todos', count(*) from todos union all
+select 'expenses', count(*) from expenses union all
+select 'signature_requests', count(*) from signature_requests
+order by 1;
+```
+
+**Tenant check** (every value must be 0):
+
+```sql
+select 'users' t, count(*) from users where tenant_id <> '00000000-0000-0000-0000-000000000001' union all
+select 'customers', count(*) from customers where tenant_id <> '00000000-0000-0000-0000-000000000001' union all
+select 'progress_measurements', count(*) from progress_measurements where tenant_id <> '00000000-0000-0000-0000-000000000001' union all
+select 'photos', count(*) from photos where tenant_id <> '00000000-0000-0000-0000-000000000001' union all
+select 'documents', count(*) from documents where tenant_id <> '00000000-0000-0000-0000-000000000001' union all
+select 'payments', count(*) from payments where tenant_id <> '00000000-0000-0000-0000-000000000001' union all
+select 'meetings', count(*) from meetings where tenant_id <> '00000000-0000-0000-0000-000000000001' union all
+select 'timeline_events', count(*) from timeline_events where tenant_id <> '00000000-0000-0000-0000-000000000001' union all
+select 'todos', count(*) from todos where tenant_id <> '00000000-0000-0000-0000-000000000001' union all
+select 'expenses', count(*) from expenses where tenant_id <> '00000000-0000-0000-0000-000000000001' union all
+select 'signature_requests', count(*) from signature_requests where tenant_id <> '00000000-0000-0000-0000-000000000001'
+order by 1;
+```
+
+Run any query with: `sudo docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`, then paste the query.
+
+## Creating the second coach (after verification)
+
+Do this only after step 5 passes, and after phase 3 (dropping the `tenant_id` defaults) is planned. Once it exists, rollback is no longer allowed.
+
+```bash
+curl -X POST https://backoffice-nutrition.duckdns.org/api/v1/platform/tenants \
+  -H "Authorization: Bearer <platform admin access token>" -H "Content-Type: application/json" \
+  -d '{"tenantName":"<business>","userName":"<coach name>","email":"<email>","password":"<12+ chars>"}'
+```
+
+Known gap before onboarding coach #2: the agreement text and the coach's details (name, ID number, address) are still hard-coded in `frontend/src/app/shared/components/agreement-document/agreement-document.component.ts`. Coach #2 would see coach #1's details on agreements. That's the separate "remove one-coach assumptions" item.
