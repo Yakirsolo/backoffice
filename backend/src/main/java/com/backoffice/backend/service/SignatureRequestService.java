@@ -1,5 +1,7 @@
 package com.backoffice.backend.service;
 
+import com.backoffice.backend.config.ServiceProviderProperties;
+import com.backoffice.backend.dto.agreement.ServiceProviderResponse;
 import com.backoffice.backend.domain.entity.DocumentType;
 import com.backoffice.backend.domain.entity.SignatureRequest;
 import com.backoffice.backend.domain.entity.SignatureRequestStatus;
@@ -39,6 +41,7 @@ public class SignatureRequestService {
     private final SignatureRequestRepository signatureRequestRepository;
     private final StorageService storageService;
     private final DocumentService documentService;
+    private final ServiceProviderProperties serviceProviderProperties;
 
     @Transactional
     public SignatureRequestCreatedResponse create(CreateSignatureRequestRequest request) {
@@ -70,7 +73,8 @@ public class SignatureRequestService {
                 signatureRequest.getDurationMonths(),
                 signatureRequest.getPrice(),
                 signatureRequest.getPaymentTerms(),
-                signatureRequest.getAgreementDate()
+                signatureRequest.getAgreementDate(),
+                ServiceProviderResponse.from(serviceProviderProperties)
         );
     }
 

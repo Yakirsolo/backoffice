@@ -6,6 +6,7 @@ import {
   PaymentStatus, Photo, PhotoType, ProgressMeasurement, TimelineEvent
 } from '../models/customer.model';
 import { API_BASE_URL } from '../config/api-config';
+import { ServiceProvider } from './public-signing.service';
 import { resizeImage } from '../../shared/image-resize';
 
 export interface NewCustomerData {
@@ -221,6 +222,10 @@ export class CustomersService {
     return this.http.post<{ customerName: string; program: string; price: number | null }>(
       `${API_BASE_URL}/agreements/generate`, { customerId },
     );
+  }
+
+  serviceProvider(): Observable<ServiceProvider> {
+    return this.http.get<ServiceProvider>(`${API_BASE_URL}/agreements/provider`);
   }
 
   createSignatureRequest(payload: {

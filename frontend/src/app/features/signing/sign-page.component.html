@@ -40,6 +40,10 @@
             [price]="a.price"
             [paymentTerms]="a.paymentTerms"
             [agreementDate]="a.agreementDate"
+            [providerName]="a.provider.name ?? null"
+            [providerIdNumber]="a.provider.idNumber ?? null"
+            [providerAddress]="a.provider.address ?? null"
+            [providerSignatureName]="a.provider.signatureName ?? null"
           >
             <div client-signature class="client-signature-area">
               <canvas #padCanvas class="signature-canvas"></canvas>

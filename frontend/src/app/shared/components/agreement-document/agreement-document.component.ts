@@ -17,9 +17,28 @@ export class AgreementDocumentComponent {
   @Input({ required: true }) paymentTerms = '';
   @Input({ required: true }) agreementDate = '';
 
-  readonly coachName = 'דורין כרכוכלי';
-  readonly coachIdNumber = '316012087';
-  readonly coachAddress = "רח' הלפרין 4, תל אביב";
+  // The service provider (coach) is a party to the agreement. Their details come from the server
+  // (GET /agreements/provider, or the public signing response) - never hard-code personal data here.
+  @Input() providerName: string | null = null;
+  @Input() providerIdNumber: string | null = null;
+  @Input() providerAddress: string | null = null;
+  @Input() providerSignatureName: string | null = null;
+
+  get providerNameLabel(): string {
+    return this.providerName || '[שם נותנת השירות]';
+  }
+
+  get providerIdLabel(): string {
+    return this.providerIdNumber || '[ת.ז]';
+  }
+
+  get providerAddressLabel(): string {
+    return this.providerAddress || '[כתובת]';
+  }
+
+  get signatureLabel(): string {
+    return this.providerSignatureName || this.providerName || '';
+  }
 
   get legalDateLabel(): string {
     return formatLegalDate(this.agreementDate);

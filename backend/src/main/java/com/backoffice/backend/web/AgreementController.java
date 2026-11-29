@@ -1,5 +1,7 @@
 package com.backoffice.backend.web;
 
+import com.backoffice.backend.config.ServiceProviderProperties;
+import com.backoffice.backend.dto.agreement.ServiceProviderResponse;
 import com.backoffice.backend.dto.agreement.AgreementRequest;
 import com.backoffice.backend.dto.agreement.AgreementResponse;
 import com.backoffice.backend.dto.customer.CustomerResponse;
@@ -34,6 +36,13 @@ public class AgreementController {
     private final CustomerService customerService;
     private final PaymentService paymentService;
     private final SignatureRequestService signatureRequestService;
+    private final ServiceProviderProperties serviceProviderProperties;
+
+    /** The service provider named on agreements, from server configuration (never hard-coded). */
+    @GetMapping("/provider")
+    public ServiceProviderResponse provider() {
+        return ServiceProviderResponse.from(serviceProviderProperties);
+    }
 
     /**
      * Prefills agreement fields from an existing customer. The frontend still renders/prints the

@@ -89,6 +89,10 @@
               [price]="price()"
               [paymentTerms]="paymentTerms()"
               [agreementDate]="todayIsoValue"
+              [providerName]="provider()?.name ?? null"
+              [providerIdNumber]="provider()?.idNumber ?? null"
+              [providerAddress]="provider()?.address ?? null"
+              [providerSignatureName]="provider()?.signatureName ?? null"
             >
               <span client-signature class="client-signature-placeholder"></span>
               <span parent-signature class="client-signature-placeholder"></span>

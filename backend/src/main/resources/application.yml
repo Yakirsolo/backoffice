@@ -20,6 +20,11 @@ spring:
     locations: classpath:db/migration
 
 app:
+  service-provider:
+    name: ${SERVICE_PROVIDER_NAME:}
+    id-number: ${SERVICE_PROVIDER_ID_NUMBER:}
+    address: ${SERVICE_PROVIDER_ADDRESS:}
+    signature-name: ${SERVICE_PROVIDER_SIGNATURE_NAME:}
   cors:
     allowed-origin: ${CORS_ALLOWED_ORIGIN:http://localhost:4200}
   jwt:

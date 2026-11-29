@@ -3,6 +3,14 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, switchMap } from 'rxjs';
 import { API_BASE_URL } from '../config/api-config';
 
+/** The coach named on the agreement; sourced from server configuration. Unset fields are null. */
+export interface ServiceProvider {
+  name: string | null;
+  idNumber: string | null;
+  address: string | null;
+  signatureName: string | null;
+}
+
 export interface PublicAgreement {
   customerName: string;
   customerIdNumber: string;
@@ -12,6 +20,7 @@ export interface PublicAgreement {
   price: number | null;
   paymentTerms: string;
   agreementDate: string;
+  provider: ServiceProvider;
 }
 
 @Injectable({ providedIn: 'root' })

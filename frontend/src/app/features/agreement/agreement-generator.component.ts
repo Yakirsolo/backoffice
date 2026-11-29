@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { LucideChevronRight, LucidePrinter, LucideTrash2 } from '@lucide/angular';
 import { ConfirmDialogService } from '../../core/services/confirm-dialog.service';
 import { CustomersService, UnlinkedAgreement } from '../../core/services/customers.service';
+import { ServiceProvider } from '../../core/services/public-signing.service';
 import { AgreementDocumentComponent } from '../../shared/components/agreement-document/agreement-document.component';
 import { formatDate, todayIso } from '../../shared/status-utils';
 
@@ -22,6 +23,7 @@ export class AgreementGeneratorComponent {
   private confirmDialog = inject(ConfirmDialogService);
 
   customerId = signal<string | null>(null);
+  provider = signal<ServiceProvider | null>(null);
   customerName = signal('');
   customerIdNumber = signal('');
   customerAddress = signal('');
@@ -59,6 +61,7 @@ export class AgreementGeneratorComponent {
       });
     }
 
+    this.customersService.serviceProvider().subscribe(p => this.provider.set(p));
     this.loadUnlinkedAgreements();
   }
 
