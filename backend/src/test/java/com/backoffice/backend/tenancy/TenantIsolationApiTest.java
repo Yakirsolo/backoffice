@@ -112,6 +112,31 @@ class TenantIsolationApiTest {
     }
 
     @Test
+    void photoCannotBeLinkedToAnotherTenantsOrCustomersMeasurement() throws Exception {
+        String photos = "/customers/" + a.customerId() + "/photos";
+        expect404(HttpMethod.POST, photos, photoBody(b.measurementId()));
+
+        UUID otherCustomerOfA = TenantContext.callAs(a.tenantId(), () -> customerRepository.save(TenantFilteringTest.newCustomer()).getId());
+        expect404(HttpMethod.POST, "/customers/" + otherCustomerOfA + "/photos", photoBody(a.measurementId()));
+
+        assertThat(jdbc.queryForObject("select count(*) from photos where measurement_id in (?, ?)", Long.class,
+                a.measurementId(), b.measurementId())).isZero();
+
+        MvcResult ok = call(HttpMethod.POST, photos, photoBody(a.measurementId()), a);
+        assertThat(ok.getResponse().getStatus()).isBetween(200, 201);
+        assertBUnchanged();
+    }
+
+    @Test
+    void agreementGenerationForAnotherTenantsCustomerIsNotFound() throws Exception {
+        expect404(HttpMethod.POST, "/agreements/generate", "{\"customerId\":\"" + b.customerId() + "\"}");
+    }
+
+    private static String photoBody(UUID measurementId) {
+        return "{\"storageKey\":\"k\",\"type\":\"progress\",\"date\":\"2026-02-01\",\"measurementId\":\"" + measurementId + "\"}";
+    }
+
+    @Test
     void createsAreStampedWithCallersTenant() throws Exception {
         String customer = "{\"name\":\"New\",\"program\":\"P\",\"price\":500,\"billingIntervalValue\":1,\"billingIntervalUnit\":\"month\","
                 + "\"startDate\":\"2026-02-01\",\"source\":\"instagram\",\"startWeight\":80,\"targetWeight\":70}";
