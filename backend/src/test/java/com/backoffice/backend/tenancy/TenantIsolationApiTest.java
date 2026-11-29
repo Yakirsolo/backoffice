@@ -58,6 +58,70 @@ class TenantIsolationApiTest {
     void setUp() {
         a = fixture.create();
         b = fixture.create();
+        // Storage itself isn't configured in tests, but the ownership checks on client-supplied keys must be real.
+        org.mockito.Mockito.doCallRealMethod().when(storageService).tenantPrefix();
+        org.mockito.Mockito.doCallRealMethod().when(storageService).requireOwnedCustomerKey(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.doCallRealMethod().when(storageService).requireOwnedTenantKey(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void everyChildCreateOrUploadUnderAnotherTenantsCustomerIsNotFound() throws Exception {
+        String c = "/customers/" + b.customerId();
+        String upload = "{\"fileName\":\"x.pdf\",\"contentType\":\"application/pdf\",\"sizeBytes\":10}";
+        expect404(HttpMethod.POST, c + "/meetings", "{\"date\":\"2026-03-01\",\"time\":\"10:00\",\"type\":\"x\"}");
+        expect404(HttpMethod.POST, c + "/photos/upload-url", "{\"fileName\":\"x.jpg\",\"contentType\":\"image/jpeg\"}");
+        expect404(HttpMethod.POST, c + "/photos", "{\"storageKey\":\"k\",\"type\":\"progress\",\"date\":\"2026-02-01\"}");
+        expect404(HttpMethod.POST, c + "/documents/upload-url", upload);
+        expect404(HttpMethod.POST, c + "/documents", "{\"storageKey\":\"k\",\"type\":\"other\",\"name\":\"n\",\"date\":\"2026-03-01\","
+                + "\"contentType\":\"application/pdf\",\"sizeBytes\":10}");
+        assertBUnchanged();
+        assertThat(jdbc.queryForObject("select count(*) from meetings where customer_id = ?", Long.class, b.customerId())).isEqualTo(1L);
+    }
+
+    @Test
+    void anotherTenantsStorageKeyIsRejected() throws Exception {
+        String foreignKey = "tenants/" + b.tenantId() + "/customers/" + a.customerId() + "/documents/x.pdf";
+        MvcResult doc = call(HttpMethod.POST, "/customers/" + a.customerId() + "/documents", "{\"storageKey\":\"" + foreignKey
+                + "\",\"type\":\"other\",\"name\":\"n\",\"date\":\"2026-03-01\",\"contentType\":\"application/pdf\",\"sizeBytes\":10}", a);
+        assertThat(doc.getResponse().getStatus()).isEqualTo(400);
+
+        MvcResult photo = call(HttpMethod.POST, "/customers/" + a.customerId() + "/photos",
+                "{\"storageKey\":\"tenants/" + b.tenantId() + "/customers/" + a.customerId() + "/photos/x.jpg\",\"type\":\"progress\",\"date\":\"2026-03-01\"}", a);
+        assertThat(photo.getResponse().getStatus()).isEqualTo(400);
+
+        MvcResult expense = call(HttpMethod.POST, "/expenses", "{\"amount\":5,\"date\":\"2026-02-01\",\"category\":\"other\",\"description\":\"d\","
+                + "\"receiptStorageKey\":\"tenants/" + b.tenantId() + "/expenses/receipts/r.pdf\",\"receiptContentType\":\"application/pdf\",\"receiptSizeBytes\":10}", a);
+        assertThat(expense.getResponse().getStatus()).isEqualTo(400);
+        assertThat(jdbc.queryForObject("select count(*) from documents where storage_key = ?", Long.class, foreignKey)).isZero();
+    }
+
+    @Test
+    void injectedTenantOrAdminFieldsInBodiesAreIgnored() throws Exception {
+        String customer = "{\"name\":\"Injected\",\"program\":\"P\",\"price\":500,\"billingIntervalValue\":1,\"billingIntervalUnit\":\"month\","
+                + "\"startDate\":\"2026-02-01\",\"source\":\"instagram\",\"startWeight\":80,\"targetWeight\":70,\"tenantId\":\"" + b.tenantId() + "\"}";
+        MvcResult created = call(HttpMethod.POST, "/customers", customer, a);
+        UUID id = UUID.fromString(com.jayway.jsonpath.JsonPath.read(created.getResponse().getContentAsString(), "$.id"));
+        assertThat(tenantOf("customers", id)).isEqualTo(a.tenantId());
+
+        call(HttpMethod.PATCH, "/me", "{\"name\":\"Coach\",\"tenantId\":\"" + b.tenantId() + "\",\"platformAdmin\":true,\"email\":\"evil@x.test\"}", a);
+        UUID userId = jdbc.queryForObject("select id from users where tenant_id = ? order by created_at limit 1", UUID.class, a.tenantId());
+        assertThat(jdbc.queryForObject("select tenant_id from users where id = ?", UUID.class, userId)).isEqualTo(a.tenantId());
+        assertThat(jdbc.queryForObject("select platform_admin from users where id = ?", Boolean.class, userId)).isFalse();
+        assertThat(jdbc.queryForObject("select count(*) from users where email = 'evil@x.test'", Long.class)).isZero();
+        assertThat(call(HttpMethod.POST, "/platform/tenants", "{\"tenantName\":\"x\",\"userName\":\"x\",\"email\":\"" + UUID.randomUUID()
+                + "@x.test\",\"password\":\"longEnoughPass1\"}", a).getResponse().getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void signingLinkActsInItsOwnTenantEvenWhenAnotherCoachIsLoggedIn() throws Exception {
+        MvcResult created = call(HttpMethod.POST, "/agreements/signature-requests", "{\"customerName\":\"Signer\",\"customerIdNumber\":\"1\","
+                + "\"customerAddress\":\"a\",\"program\":\"P\",\"agreementDate\":\"2026-01-01\"}", a);
+        String token = com.jayway.jsonpath.JsonPath.read(created.getResponse().getContentAsString(), "$.token");
+        MvcResult view = call(HttpMethod.GET, "/public/sign/" + token, null, b); // B's bearer token attached
+        assertThat(view.getResponse().getStatus()).isEqualTo(200);
+        assertThat(view.getResponse().getContentAsString()).contains("Signer");
+        String bUnlinked = call(HttpMethod.GET, "/agreements/unlinked", null, b).getResponse().getContentAsString();
+        assertThat(bUnlinked).doesNotContain("Signer");
     }
 
     @Test
@@ -114,15 +178,15 @@ class TenantIsolationApiTest {
     @Test
     void photoCannotBeLinkedToAnotherTenantsOrCustomersMeasurement() throws Exception {
         String photos = "/customers/" + a.customerId() + "/photos";
-        expect404(HttpMethod.POST, photos, photoBody(b.measurementId()));
+        expect404(HttpMethod.POST, photos, photoBody(a, a.customerId(), b.measurementId()));
 
         UUID otherCustomerOfA = TenantContext.callAs(a.tenantId(), () -> customerRepository.save(TenantFilteringTest.newCustomer()).getId());
-        expect404(HttpMethod.POST, "/customers/" + otherCustomerOfA + "/photos", photoBody(a.measurementId()));
+        expect404(HttpMethod.POST, "/customers/" + otherCustomerOfA + "/photos", photoBody(a, otherCustomerOfA, a.measurementId()));
 
         assertThat(jdbc.queryForObject("select count(*) from photos where measurement_id in (?, ?)", Long.class,
                 a.measurementId(), b.measurementId())).isZero();
 
-        MvcResult ok = call(HttpMethod.POST, photos, photoBody(a.measurementId()), a);
+        MvcResult ok = call(HttpMethod.POST, photos, photoBody(a, a.customerId(), a.measurementId()), a);
         assertThat(ok.getResponse().getStatus()).isBetween(200, 201);
         assertBUnchanged();
     }
@@ -132,8 +196,8 @@ class TenantIsolationApiTest {
         expect404(HttpMethod.POST, "/agreements/generate", "{\"customerId\":\"" + b.customerId() + "\"}");
     }
 
-    private static String photoBody(UUID measurementId) {
-        return "{\"storageKey\":\"k\",\"type\":\"progress\",\"date\":\"2026-02-01\",\"measurementId\":\"" + measurementId + "\"}";
+    private static String photoBody(TenantData owner, UUID customerId, UUID measurementId) {
+        return "{\"storageKey\":\"tenants/" + owner.tenantId() + "/customers/" + customerId + "/photos/x.jpg\",\"type\":\"progress\",\"date\":\"2026-02-01\",\"measurementId\":\"" + measurementId + "\"}";
     }
 
     @Test
