@@ -12,30 +12,35 @@ This runbook ships migration `V12__add_tenants.sql` and the tenant-aware backend
 
 - [ ] The branch is reviewed and CI is green. Don't merge yet.
 - [ ] Pick a quiet hour, when the coach isn't working.
-- [ ] Note the currently running backend image digest, so you can roll back: `sudo docker compose images backend`
+- [ ] Record the running backend image's **registry digest**, which is what rollback needs. `:latest` gets overwritten by CI, so the tag alone can't bring the old version back:
+  ```bash
+  sudo docker inspect --format '{{index .RepoDigests 0}}' $(sudo docker compose ps -q backend)
+  # → <account>.dkr.ecr.il-central-1.amazonaws.com/backoffice-backend@sha256:...   ← save this line
+  ```
+- [ ] Use one date for every file name in this rollout, so it doesn't break if the work crosses midnight: `export STAMP=$(date +%F)`
 
 ## 1. Back up
 
 ```bash
 cd /home/ec2-user/app
 mkdir -p ~/backups
-sudo docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > ~/backups/pre-v12-$(date +%F).dump
+sudo docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > ~/backups/pre-v12-$STAMP.dump
 ls -lh ~/backups/                       # the file must be non-trivial in size
 ```
 
 Copy it off the instance:
 
 ```bash
-aws s3 cp ~/backups/pre-v12-$(date +%F).dump s3://<storage bucket>/backups/
+aws s3 cp ~/backups/pre-v12-$STAMP.dump s3://<backups bucket>/pre-v12/
 ```
 
-> The instance role may not have `s3:PutObject` on `backups/`. If the copy is denied, grant it as a separate, explicit IAM change. **Don't** reuse the app's storage IAM user. Don't continue without an off-instance copy.
+> **Don't** use the app's storage bucket. The app's IAM user (`backoffice-app-storage`) has `GetObject` and `DeleteObject` on every object there, so an app bug or leaked app key could presign or delete a full copy of all client data. Use a separate private bucket (for example `backoffice-<account-id>-backups`, same region, versioning on, public access blocked) that the app user has **no** access to. The instance role needs `s3:PutObject` on it. If that's missing, grant it as a separate, explicit IAM change. Don't continue without an off-instance copy.
 
 ## 2. Check the backup restores
 
 ```bash
 sudo docker compose exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" rehearsal_v12'
-sudo docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d rehearsal_v12 --no-owner' < ~/backups/pre-v12-$(date +%F).dump
+sudo docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d rehearsal_v12 --no-owner' < ~/backups/pre-v12-$STAMP.dump
 ```
 
 Run the **count query** (below) against both `$POSTGRES_DB` and `rehearsal_v12`. The numbers must match.
@@ -74,8 +79,18 @@ Merge the PR to `main`. CI builds the image and runs `docker compose pull && up 
 
 **Allowed only while** `select count(*) from tenants;` = **1**.
 
-1. Redeploy the previous image, using the digest from step 0. The old app runs fine on the new schema, because it ignores the new columns and the `tenant_id` defaults fill them on insert.
-2. Leave the schema as it is. Don't drop V12. Fix forward.
+1. **Freeze merges to `main`** until this is fixed forward. Every push to `main` runs `docker compose pull && up -d` and would silently bring the new image back.
+2. Put the old image back, using the digest saved in step 0. **Don't** run `docker compose pull`:
+   ```bash
+   cd /home/ec2-user/app
+   aws ecr get-login-password --region il-central-1 | sudo docker login --username AWS --password-stdin <account>.dkr.ecr.il-central-1.amazonaws.com
+   sudo docker pull <repo>@sha256:<digest from step 0>
+   sudo docker tag  <repo>@sha256:<digest from step 0> <repo>:latest
+   sudo docker compose up -d backend
+   ```
+   The old app boots on the new schema for three reasons: Flyway ignores the already-applied V12 as a "future" migration by default, Hibernate `validate` tolerates the extra columns, and the `tenant_id` defaults fill new rows.
+3. Optionally, re-point ECR `:latest` at the old digest, so a stray deploy can't undo the rollback: `aws ecr batch-get-image` with that digest, then `aws ecr put-image --image-tag latest`.
+4. Leave the schema as it is. Don't drop V12. Fix forward on a branch, then unfreeze `main`.
 
 Once a second tenant exists, rolling back would show every coach everyone's data, so **don't** roll back past this release. Fix forward instead.
 
@@ -121,7 +136,7 @@ Run any query with: `sudo docker compose exec -T postgres sh -c 'psql -U "$POSTG
 
 ## Creating the second coach (after verification)
 
-Do this only after step 5 passes, and after phase 3 (dropping the `tenant_id` defaults) is planned. Once it exists, rollback is no longer allowed.
+Do this only after step 5 passes **and phase 3 (dropping the `tenant_id` defaults) has shipped**, as the spec requires before a second tenant exists. Once it exists, rollback is no longer allowed.
 
 ```bash
 curl -X POST https://backoffice-nutrition.duckdns.org/api/v1/platform/tenants \
