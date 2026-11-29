@@ -17,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -55,7 +56,7 @@ class MeetingSchedulingServiceTest {
 
     @Test
     void firstMeeting_isScheduledOneCadenceAfterStartDate() {
-        when(userRepository.findAll()).thenReturn(List.of(admin));
+        when(userRepository.findFirstByTenantIdOrderByCreatedAtAsc(any())).thenReturn(Optional.of(admin));
         Customer customer = activeCustomer();
         when(meetingRepository.existsByCustomerIdAndCompletedFalseAndDateGreaterThanEqual(eq(customer.getId()), any()))
                 .thenReturn(false);
@@ -77,7 +78,7 @@ class MeetingSchedulingServiceTest {
     void firstMeeting_dayCadence_addsDaysToStartDate() {
         admin.setMeetingCadenceUnit(BillingIntervalUnit.day);
         admin.setMeetingCadenceValue(10);
-        when(userRepository.findAll()).thenReturn(List.of(admin));
+        when(userRepository.findFirstByTenantIdOrderByCreatedAtAsc(any())).thenReturn(Optional.of(admin));
         Customer customer = activeCustomer();
         when(meetingRepository.existsByCustomerIdAndCompletedFalseAndDateGreaterThanEqual(eq(customer.getId()), any()))
                 .thenReturn(false);
@@ -93,7 +94,7 @@ class MeetingSchedulingServiceTest {
     void firstMeeting_weekCadence_addsWeeksToStartDate() {
         admin.setMeetingCadenceUnit(BillingIntervalUnit.week);
         admin.setMeetingCadenceValue(2);
-        when(userRepository.findAll()).thenReturn(List.of(admin));
+        when(userRepository.findFirstByTenantIdOrderByCreatedAtAsc(any())).thenReturn(Optional.of(admin));
         Customer customer = activeCustomer();
         when(meetingRepository.existsByCustomerIdAndCompletedFalseAndDateGreaterThanEqual(eq(customer.getId()), any()))
                 .thenReturn(false);
@@ -107,7 +108,7 @@ class MeetingSchedulingServiceTest {
 
     @Test
     void nextMeeting_anchorsOnTheGivenMeetingsOwnDateNotToday() {
-        when(userRepository.findAll()).thenReturn(List.of(admin));
+        when(userRepository.findFirstByTenantIdOrderByCreatedAtAsc(any())).thenReturn(Optional.of(admin));
         Customer customer = activeCustomer();
         when(meetingRepository.existsByCustomerIdAndCompletedFalseAndDateGreaterThanEqual(eq(customer.getId()), any()))
                 .thenReturn(false);
@@ -145,7 +146,7 @@ class MeetingSchedulingServiceTest {
 
     @Test
     void doesNotSchedule_whenCustomerAlreadyHasAFutureIncompleteMeeting() {
-        when(userRepository.findAll()).thenReturn(List.of(admin));
+        when(userRepository.findFirstByTenantIdOrderByCreatedAtAsc(any())).thenReturn(Optional.of(admin));
         Customer customer = activeCustomer();
         when(meetingRepository.existsByCustomerIdAndCompletedFalseAndDateGreaterThanEqual(eq(customer.getId()), any()))
                 .thenReturn(true);
@@ -157,7 +158,7 @@ class MeetingSchedulingServiceTest {
 
     @Test
     void longPastAnchor_monthCadence_rollsForwardToTodayOrLater() {
-        when(userRepository.findAll()).thenReturn(List.of(admin));
+        when(userRepository.findFirstByTenantIdOrderByCreatedAtAsc(any())).thenReturn(Optional.of(admin));
         Customer customer = activeCustomer();
         customer.setStartDate(LocalDate.now().minusMonths(6));
         when(meetingRepository.existsByCustomerIdAndCompletedFalseAndDateGreaterThanEqual(eq(customer.getId()), any()))
@@ -176,7 +177,7 @@ class MeetingSchedulingServiceTest {
     void longPastAnchor_dayCadence_rollsForwardKeepingTheCadencePhase() {
         admin.setMeetingCadenceUnit(BillingIntervalUnit.day);
         admin.setMeetingCadenceValue(10);
-        when(userRepository.findAll()).thenReturn(List.of(admin));
+        when(userRepository.findFirstByTenantIdOrderByCreatedAtAsc(any())).thenReturn(Optional.of(admin));
         Customer customer = activeCustomer();
         when(meetingRepository.existsByCustomerIdAndCompletedFalseAndDateGreaterThanEqual(eq(customer.getId()), any()))
                 .thenReturn(false);
@@ -198,7 +199,7 @@ class MeetingSchedulingServiceTest {
     void longPastAnchor_weekCadence_rollsForwardKeepingTheCadencePhase() {
         admin.setMeetingCadenceUnit(BillingIntervalUnit.week);
         admin.setMeetingCadenceValue(2);
-        when(userRepository.findAll()).thenReturn(List.of(admin));
+        when(userRepository.findFirstByTenantIdOrderByCreatedAtAsc(any())).thenReturn(Optional.of(admin));
         Customer customer = activeCustomer();
         customer.setStartDate(LocalDate.now().minusWeeks(5));
         when(meetingRepository.existsByCustomerIdAndCompletedFalseAndDateGreaterThanEqual(eq(customer.getId()), any()))
@@ -216,7 +217,7 @@ class MeetingSchedulingServiceTest {
     void anchorExactlyOneCadenceBeforeToday_landsOnToday() {
         admin.setMeetingCadenceUnit(BillingIntervalUnit.day);
         admin.setMeetingCadenceValue(7);
-        when(userRepository.findAll()).thenReturn(List.of(admin));
+        when(userRepository.findFirstByTenantIdOrderByCreatedAtAsc(any())).thenReturn(Optional.of(admin));
         Customer customer = activeCustomer();
         customer.setStartDate(LocalDate.now().minusDays(7));
         when(meetingRepository.existsByCustomerIdAndCompletedFalseAndDateGreaterThanEqual(eq(customer.getId()), any()))
@@ -227,5 +228,19 @@ class MeetingSchedulingServiceTest {
         ArgumentCaptor<Meeting> captor = ArgumentCaptor.forClass(Meeting.class);
         verify(meetingRepository).save(captor.capture());
         assertThat(captor.getValue().getDate()).isEqualTo(LocalDate.now());
+    }
+
+    @Test
+    void cadenceComesFromTheCurrentTenantsUser() {
+        UUID tenant = UUID.randomUUID();
+        Customer customer = activeCustomer();
+        when(userRepository.findFirstByTenantIdOrderByCreatedAtAsc(tenant)).thenReturn(Optional.of(admin));
+        when(meetingRepository.existsByCustomerIdAndCompletedFalseAndDateGreaterThanEqual(eq(customer.getId()), any()))
+                .thenReturn(false);
+
+        com.backoffice.backend.tenancy.TenantContext.runAs(tenant, () -> service.scheduleFirstMeeting(customer));
+
+        verify(userRepository).findFirstByTenantIdOrderByCreatedAtAsc(tenant);
+        verify(userRepository, org.mockito.Mockito.never()).findAll();
     }
 }

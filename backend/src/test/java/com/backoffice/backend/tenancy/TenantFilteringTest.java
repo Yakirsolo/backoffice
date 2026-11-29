@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ActiveProfiles("test")
-class TenantFilteringTest {
+public class TenantFilteringTest {
 
     @Autowired private TenantRepository tenantRepository;
     @Autowired private CustomerRepository customerRepository;
@@ -73,7 +73,7 @@ class TenantFilteringTest {
         return tenantRepository.save(t).getId();
     }
 
-    static Customer newCustomer() {
+    public static Customer newCustomer() {
         Customer c = new Customer();
         c.setName("Client " + UUID.randomUUID());
         c.setSource(LeadSource.instagram);

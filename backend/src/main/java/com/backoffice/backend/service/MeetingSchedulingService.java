@@ -6,6 +6,7 @@ import com.backoffice.backend.domain.entity.CustomerStatus;
 import com.backoffice.backend.domain.entity.Meeting;
 import com.backoffice.backend.domain.repository.MeetingRepository;
 import com.backoffice.backend.domain.repository.UserRepository;
+import com.backoffice.backend.tenancy.TenantContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -86,6 +87,7 @@ public class MeetingSchedulingService {
     }
 
     private AppUser getAdmin() {
-        return userRepository.findAll().stream().findFirst().orElse(null);
+        // Meeting defaults (cadence, Zoom link) come from the current tenant's coach, never another tenant's.
+        return userRepository.findFirstByTenantIdOrderByCreatedAtAsc(TenantContext.current()).orElse(null);
     }
 }

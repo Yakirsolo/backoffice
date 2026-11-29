@@ -7,6 +7,8 @@ import com.backoffice.backend.domain.entity.CustomerStatus;
 import com.backoffice.backend.domain.entity.Meeting;
 import com.backoffice.backend.domain.repository.CustomerRepository;
 import com.backoffice.backend.domain.repository.MeetingRepository;
+import com.backoffice.backend.domain.repository.TenantRepository;
+import com.backoffice.backend.domain.entity.Tenant;
 import com.backoffice.backend.domain.repository.UserRepository;
 import com.backoffice.backend.service.MeetingSchedulingService;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,12 +28,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class MeetingBackfillRunnerTest {
 
+    @Mock private TenantRepository tenantRepository;
     @Mock private CustomerRepository customerRepository;
     @Mock private MeetingRepository meetingRepository;
     @Mock private MeetingSchedulingService meetingSchedulingService;
@@ -40,7 +44,8 @@ class MeetingBackfillRunnerTest {
 
     @BeforeEach
     void setUp() {
-        runner = new MeetingBackfillRunner(customerRepository, meetingRepository, meetingSchedulingService);
+        when(tenantRepository.findAll()).thenReturn(List.of(tenant()));
+        runner = new MeetingBackfillRunner(tenantRepository, customerRepository, meetingRepository, meetingSchedulingService);
     }
 
     @Test
@@ -126,9 +131,9 @@ class MeetingBackfillRunnerTest {
         AppUser admin = new AppUser();
         admin.setMeetingCadenceValue(1);
         admin.setMeetingCadenceUnit(BillingIntervalUnit.month);
-        when(userRepository.findAll()).thenReturn(List.of(admin));
+        when(userRepository.findFirstByTenantIdOrderByCreatedAtAsc(any())).thenReturn(java.util.Optional.of(admin));
         MeetingSchedulingService realScheduling = new MeetingSchedulingService(meetingRepository, userRepository);
-        MeetingBackfillRunner realRunner = new MeetingBackfillRunner(customerRepository, meetingRepository, realScheduling);
+        MeetingBackfillRunner realRunner = new MeetingBackfillRunner(tenantRepository, customerRepository, meetingRepository, realScheduling);
 
         Customer customer = new Customer();
         customer.setId(UUID.randomUUID());
@@ -164,5 +169,21 @@ class MeetingBackfillRunnerTest {
         Meeting created = stored.get(1);
         assertThat(created.getDate()).isAfterOrEqualTo(LocalDate.now());
         verify(meetingRepository, org.mockito.Mockito.times(1)).save(any(Meeting.class));
+    }
+
+    @Test
+    void runsOncePerTenant() throws Exception {
+        when(tenantRepository.findAll()).thenReturn(List.of(tenant(), tenant()));
+        when(customerRepository.findByStatus(CustomerStatus.active)).thenReturn(List.of());
+
+        runner.run(null);
+
+        verify(customerRepository, times(2)).findByStatus(CustomerStatus.active);
+    }
+
+    private static Tenant tenant() {
+        Tenant t = new Tenant();
+        t.setId(UUID.randomUUID());
+        return t;
     }
 }
