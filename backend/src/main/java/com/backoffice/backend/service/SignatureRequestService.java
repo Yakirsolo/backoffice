@@ -44,6 +44,11 @@ public class SignatureRequestService {
 
     @Transactional
     public SignatureRequestCreatedResponse create(CreateSignatureRequestRequest request) {
+        // Outside the /customers/** ownership interceptor, so check here: a link for another tenant's customer
+        // would later write a document + timeline under that customer (and be cascade-deleted with it).
+        if (request.customerId() != null && !customerRepository.existsById(request.customerId())) {
+            throw new NotFoundException("Customer not found: " + request.customerId());
+        }
         String token = generateToken();
 
         SignatureRequest signatureRequest = new SignatureRequest();

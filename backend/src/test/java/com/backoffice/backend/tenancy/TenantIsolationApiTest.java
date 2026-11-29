@@ -105,6 +105,9 @@ class TenantIsolationApiTest {
         expect404(HttpMethod.POST, "/agreements/unlinked/" + b.unlinkedSignatureRequestId() + "/attach", "{\"customerId\":\"" + a.customerId() + "\"}");
         expect404(HttpMethod.DELETE, "/agreements/unlinked/" + b.unlinkedSignatureRequestId(), null);
         expect404(HttpMethod.POST, "/agreements/unlinked/" + a.unlinkedSignatureRequestId() + "/attach", "{\"customerId\":\"" + b.customerId() + "\"}");
+        expect404(HttpMethod.POST, "/agreements/signature-requests", "{\"customerId\":\"" + b.customerId() + "\",\"customerName\":\"X\","
+                + "\"customerIdNumber\":\"1\",\"customerAddress\":\"a\",\"program\":\"P\",\"agreementDate\":\"2026-01-01\"}");
+        assertThat(jdbc.queryForObject("select count(*) from signature_requests where customer_id = ?", Long.class, b.customerId())).isZero();
         assertBUnchanged();
     }
 
