@@ -1,10 +1,22 @@
-# Runbook: multi-tenancy phase 1 rollout (V12)
+# Runbook: multi-tenancy phase 1 rollout (V12 + V13)
 
-This runbook ships migration `V12__add_tenants.sql` and the tenant-aware backend to production without losing data. It follows the spec `docs/superpowers/specs/2026-11-28-multi-tenancy-design.md` ("Production rollout").
+This runbook ships migrations `V12__add_tenants.sql` and `V13__tenant_consistent_foreign_keys.sql` and the tenant-aware backend to production without losing data. It follows the spec `docs/superpowers/specs/2026-11-28-multi-tenancy-design.md` ("Production rollout").
 
 **Where commands run:** on the EC2 instance through SSM Session Manager (`aws ssm start-session --target <instance-id>`), or SSH from the admin IP, in `/home/ec2-user/app`. The Postgres container's own `$POSTGRES_USER` and `$POSTGRES_DB` are used, so no credentials are typed.
 
 **What V12 does:** it adds a `tenants` table, puts every existing row in tenant #1 (`00000000-0000-0000-0000-000000000001`), and adds `users.platform_admin`. It only adds and drops nothing. It runs as one transaction, so if anything fails, nothing changes.
+
+**What V13 does:** it adds composite foreign keys, so every child row (payment, meeting, photo, and so on) must reference a parent in the **same tenant**. It also only adds. If any row broke the rule, V13 would fail and roll back as a whole, but production has only tenant #1, so it can't.
+
+## Migration compatibility
+
+| Change | Previous app version on the new schema? | Verified by |
+|---|---|---|
+| V12 (tenants, `tenant_id` with default, `platform_admin`) | **Yes.** Flyway ignores the applied migration as a "future" one, Hibernate `validate` ignores extra columns, and old-app inserts get tenant #1 from the column default. | `scripts/rehearsal/rehearse-local.sh`, phase 3 |
+| V13 (same-tenant composite FKs) | **Yes.** The old app only ever writes tenant #1 rows that reference tenant #1 parents. | same |
+| Tenant-prefixed storage keys (`tenants/<id>/...`) | **Yes.** Keys are stored per row, and the old app presigns whatever key a row holds. | rehearsal smoke tests |
+| **Phase 3: dropping the `tenant_id` defaults (not written yet)** | **No.** The old app doesn't set `tenant_id`, so its inserts would fail `NOT NULL`. After phase 3 ships, rolling back to a pre-tenancy image is impossible. | needs its own runbook |
+| **Creating a second tenant** (data, not schema) | **No.** The old app ignores tenants and would show every coach everyone's data. | rollback rule in step 6 |
 
 ---
 
@@ -45,30 +57,53 @@ sudo docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d re
 
 Run the **count query** (below) against both `$POSTGRES_DB` and `rehearsal_v12`. The numbers must match.
 
-## 3. Rehearse V12 on the copy
+## 3. Rehearse: migrate, run the new app, roll back, roll forward
 
-Production data never leaves the instance. Copy the migration file to `~/V12__add_tenants.sql` (paste it, or scp it from the admin IP), then run it in a single transaction against the copy:
+**3a. Local, before touching the server (already passed once on this branch):**
 
 ```bash
-sudo docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d rehearsal_v12 -v ON_ERROR_STOP=1 -1' < ~/V12__add_tenants.sql
+scripts/rehearsal/rehearse-local.sh backoffice_dev   # any local DB still at V11, i.e. the production schema
 ```
 
-Then, against `rehearsal_v12`:
+This runs the new app on a copy (migrating V12 and V13), then the old app from `origin/main` on the migrated copy (rollback), then the new app again (roll forward). Each phase gets `scripts/rehearsal/smoke.sh` (login, all list endpoints, customer detail and children, todo create and delete, signing link with public view). It checks cross-version visibility and second-tenant isolation, and finishes with a content hash of **every original row**, which must be unchanged.
 
-- [ ] The count query gives exactly the same numbers as in step 2.
-- [ ] The tenant check query returns `0` for every table.
-- [ ] `select id, name from tenants;` returns one row: tenant #1, named after the coach's business.
-- [ ] `select email, platform_admin from users;` shows the coach with `true`.
+**3b. On the instance, against the restored production copy `rehearsal_v12` from step 2.** Production data never leaves the instance, and the live containers aren't touched.
 
-Clean up: `sudo docker compose exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" rehearsal_v12'`
+1. Build this branch's backend image for arm64 and push it under a **rehearsal tag**, never `:latest`, so CI and compose are unaffected:
+   ```bash
+   docker buildx build --platform linux/arm64 -t <repo>:rehearsal-$(git rev-parse --short HEAD) --push backend/
+   ```
+2. On the instance, run it against the copy. Bind it to localhost only, and don't touch the live `backend` container:
+   ```bash
+   cd /home/ec2-user/app
+   NET=$(sudo docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' $(sudo docker compose ps -q postgres))
+   sudo docker run -d --name rehearsal-new --network "$NET" --env-file .env -p 127.0.0.1:18080:8080 \
+     -e DB_URL=jdbc:postgresql://postgres:5432/rehearsal_v12 <repo>:rehearsal-<sha>
+   sudo docker logs -f rehearsal-new      # wait for "Started", and check V12 + V13 applied
+   ```
+3. Smoke test it as the coach. `--write` is OK here because this is the copy. You need the coach's password, or temporarily set a known bcrypt hash on the copy only:
+   ```bash
+   scripts/rehearsal/smoke.sh http://127.0.0.1:18080 <coach email> <password> --write --expect-customers <count from step 2>
+   ```
+4. Roll back on the copy: stop `rehearsal-new`, then start the **old** image by the digest from step 0 the same way (`--name rehearsal-old`). Run `smoke.sh` again, then confirm it boots and that rows created in step 3 are visible.
+5. Against `rehearsal_v12`:
+   - [ ] The count query equals step 2, plus only the rows the smoke tests created (a todo is created and deleted, plus one signature request per `--write` run, plus meetings the startup backfill may schedule).
+   - [ ] The tenant check query returns `0` for every table.
+   - [ ] `select id, name from tenants;` returns one row, tenant #1, named after the coach's business.
+   - [ ] `select email, platform_admin from users order by created_at;` shows only the original coach with `true`.
+6. Clean up: `sudo docker rm -f rehearsal-new rehearsal-old; sudo docker compose exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" rehearsal_v12'`
+
+Note: the rehearsal containers read the real `.env`, including storage credentials. They only presign URLs and never upload or delete objects unless you do so in the UI, so don't use their UI to delete files.
 
 ## 4. Deploy
 
-Merge the PR to `main`. CI builds the image and runs `docker compose pull && up -d`. Flyway applies V12 on boot. If V12 fails, Postgres rolls the whole migration back and the backend won't start, so go to step 6.
+Merge the PR to `main`. CI builds the image and runs `docker compose pull && up -d`. Flyway applies V12 and V13 on boot. If either fails, Postgres rolls the whole migration back and the backend won't start, so go to step 6.
 
 ## 5. Verify production
 
-- [ ] `sudo docker compose logs backend | grep -i "migrat"` shows V12 applied successfully.
+- [ ] `sudo docker compose logs backend | grep -i "migrat"` shows V12 and V13 applied successfully.
+- [ ] Read-only smoke test against production. It doesn't create anything, and it also checks the HTTPS refresh-cookie flow:
+  `scripts/rehearsal/smoke.sh https://backoffice-nutrition.duckdns.org <coach email> <password> --expect-customers <count>`
 - [ ] The count query matches the step 2 numbers. A few new rows are fine if the coach was working.
 - [ ] The tenant check query returns `0` everywhere.
 - [ ] The coach logs in at https://backoffice-nutrition.duckdns.org and sees all clients, payments, meetings and documents.
