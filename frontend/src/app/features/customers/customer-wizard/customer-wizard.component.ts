@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { Observable, forkJoin } from 'rxjs';
 import { LucideCheck, LucideChevronLeft, LucideChevronRight, LucideFileSignature, LucideUpload, LucideX } from '@lucide/angular';
 import { CustomersService, UnlinkedAgreement } from '../../../core/services/customers.service';
+import { AuthService } from '../../../core/services/auth.service';
 import { ConfirmDialogService } from '../../../core/services/confirm-dialog.service';
 import {
   BILLING_INTERVAL_UNIT_LABELS, BillingIntervalUnit, LeadSource, LEAD_SOURCE_LABELS
@@ -42,6 +43,8 @@ export class CustomerWizardComponent {
   private customersService = inject(CustomersService);
   private confirmDialog = inject(ConfirmDialogService);
   private router = inject(Router);
+  /** LEGACY: pending signed agreements exist only for tenant #1 (Doreen). */
+  readonly legacyAgreements = inject(AuthService).currentUser()?.legacyAgreements === true;
 
   steps = ['פרטים אישיים', 'פרטי תהליך', 'מדידות התחלתיות', 'מסמכים'];
   currentStep = signal(0);
@@ -63,7 +66,9 @@ export class CustomerWizardComponent {
   unlinkedAgreements = signal<UnlinkedAgreement[]>([]);
 
   constructor() {
-    this.customersService.listUnlinkedAgreements().subscribe(list => this.unlinkedAgreements.set(list));
+    if (this.legacyAgreements) {
+      this.customersService.listUnlinkedAgreements().subscribe(list => this.unlinkedAgreements.set(list));
+    }
   }
 
   onAgreementFileSelected(event: Event) {

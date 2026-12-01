@@ -26,6 +26,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
+// LEGACY - Doreen-only (tenant #1) agreement feature, planned for removal; guarded by legacy.LegacyAgreements.
 @RestController
 @RequestMapping("/api/v1/agreements")
 @RequiredArgsConstructor

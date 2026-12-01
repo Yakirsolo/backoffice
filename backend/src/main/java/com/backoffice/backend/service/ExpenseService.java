@@ -100,7 +100,9 @@ public class ExpenseService {
         if (!ALLOWED_RECEIPT_TYPES.contains(request.receiptContentType())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported receipt type: " + request.receiptContentType());
         }
-        if (!isReceiptKey(request.receiptStorageKey())) {
+        // A new receipt key must be one issued for this tenant; re-sending the key already stored (incl. pre-tenant keys) is fine.
+        boolean unchanged = Objects.equals(request.receiptStorageKey(), expense.getReceiptStorageKey());
+        if (!unchanged && !isNewReceiptKey(request.receiptStorageKey())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid receipt reference");
         }
         expense.setReceiptStorageKey(request.receiptStorageKey());
@@ -124,7 +126,11 @@ public class ExpenseService {
     }
 
     private boolean isReceiptKey(String key) {
-        return StringUtils.hasText(key) && key.startsWith(RECEIPT_KEY_PREFIX);
+        return StringUtils.hasText(key) && (key.startsWith(RECEIPT_KEY_PREFIX) || isNewReceiptKey(key));
+    }
+
+    private boolean isNewReceiptKey(String key) {
+        return StringUtils.hasText(key) && key.startsWith(storageService.tenantPrefix() + RECEIPT_KEY_PREFIX);
     }
 
     private ExpenseResponse toResponse(Expense expense) {

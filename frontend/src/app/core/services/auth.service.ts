@@ -9,6 +9,8 @@ export interface AuthUser {
   email: string;
   name: string;
   role: string;
+  /** LEGACY: Doreen-only (tenant #1) agreement feature; see backend legacy.LegacyAgreements. */
+  legacyAgreements: boolean;
 }
 
 export interface UserSettings {

@@ -3,6 +3,7 @@ package com.backoffice.backend.service;
 import com.backoffice.backend.domain.entity.Photo;
 import com.backoffice.backend.domain.entity.TimelineEventType;
 import com.backoffice.backend.domain.repository.PhotoRepository;
+import com.backoffice.backend.domain.repository.ProgressMeasurementRepository;
 import com.backoffice.backend.dto.photo.PhotoConfirmRequest;
 import com.backoffice.backend.dto.photo.PhotoResponse;
 import com.backoffice.backend.dto.storage.UploadUrlRequest;
@@ -21,6 +22,7 @@ import java.util.UUID;
 public class PhotoService {
 
     private final PhotoRepository photoRepository;
+    private final ProgressMeasurementRepository measurementRepository;
     private final StorageService storageService;
     private final TimelineService timelineService;
 
@@ -38,6 +40,12 @@ public class PhotoService {
 
     @Transactional
     public PhotoResponse confirm(UUID customerId, PhotoConfirmRequest request) {
+        storageService.requireOwnedCustomerKey(request.storageKey(), customerId);
+        // A photo may only be linked to a measurement of the same customer (and therefore the same tenant).
+        if (request.measurementId() != null && measurementRepository.findById(request.measurementId())
+                .filter(m -> m.getCustomerId().equals(customerId)).isEmpty()) {
+            throw new NotFoundException("Measurement not found: " + request.measurementId());
+        }
         Photo photo = new Photo();
         photo.setCustomerId(customerId);
         photo.setMeasurementId(request.measurementId());

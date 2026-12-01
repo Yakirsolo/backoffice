@@ -4,6 +4,7 @@ import { DashboardComponent } from './features/dashboard/dashboard.component';
 import { CustomersListComponent } from './features/customers/customers-list/customers-list.component';
 import { CustomerProfileComponent } from './features/customers/customer-profile/customer-profile.component';
 import { CustomerWizardComponent } from './features/customers/customer-wizard/customer-wizard.component';
+import { legacyAgreementsGuard } from './core/guards/legacy-agreements.guard';
 import { AgreementGeneratorComponent } from './features/agreement/agreement-generator.component';
 import { CalendarComponent } from './features/calendar/calendar.component';
 import { PaymentsComponent } from './features/payments/payments.component';
@@ -30,7 +31,8 @@ export const routes: Routes = [
       { path: 'customers', component: CustomersListComponent },
       { path: 'customers/new', component: CustomerWizardComponent },
       { path: 'customers/:id', component: CustomerProfileComponent },
-      { path: 'agreement', component: AgreementGeneratorComponent },
+      // LEGACY: Doreen-only (tenant #1) agreement generator, planned for removal.
+      { path: 'agreement', component: AgreementGeneratorComponent, canActivate: [legacyAgreementsGuard] },
       { path: 'calendar', component: CalendarComponent },
       { path: 'payments', component: PaymentsComponent },
       { path: 'expenses', component: ExpensesComponent },

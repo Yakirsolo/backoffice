@@ -7,6 +7,7 @@ public record AuthResponse(
         long expiresInSeconds,
         UserSummary user
 ) {
-    public record UserSummary(UUID id, String email, String name, String role) {
+    /** legacyAgreements: whether the Doreen-only agreement feature is shown (LEGACY, see LegacyAgreements). */
+    public record UserSummary(UUID id, String email, String name, String role, boolean legacyAgreements) {
     }
 }

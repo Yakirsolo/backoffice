@@ -1,0 +1,8 @@
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:postgresql://localhost:5432/backoffice_test}
+
+app:
+  admin:
+    seed-email: seed-admin@test.local
+    seed-password: seedAdminTestPass123

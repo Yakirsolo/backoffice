@@ -14,20 +14,31 @@ public class UserPrincipal implements UserDetails {
     private final String email;
     private final String passwordHash;
     private final String role;
+    private final UUID tenantId;
+    private final boolean platformAdmin;
 
     public UserPrincipal(AppUser user) {
         this.id = user.getId();
         this.email = user.getEmail();
         this.passwordHash = user.getPasswordHash();
         this.role = user.getRole().name();
+        this.tenantId = user.getTenantId();
+        this.platformAdmin = user.isPlatformAdmin();
     }
 
     public UUID getId() {
         return id;
     }
 
+    public UUID getTenantId() {
+        return tenantId;
+    }
+
     @Override
     public List<GrantedAuthority> getAuthorities() {
+        if (platformAdmin) {
+            return List.of(new SimpleGrantedAuthority("ROLE_" + role), new SimpleGrantedAuthority("ROLE_PLATFORM_ADMIN"));
+        }
         return List.of(new SimpleGrantedAuthority("ROLE_" + role));
     }
 

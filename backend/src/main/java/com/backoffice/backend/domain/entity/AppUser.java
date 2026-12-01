@@ -19,6 +19,13 @@ public class AppUser {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    /** The tenant this user logs in to. Deliberately not @TenantId: users are looked up by email before the tenant is known. */
+    @Column(name = "tenant_id", nullable = false, updatable = false)
+    private UUID tenantId;
+
+    @Column(name = "platform_admin", nullable = false)
+    private boolean platformAdmin = false;
+
     @Column(nullable = false, unique = true)
     private String email;
 

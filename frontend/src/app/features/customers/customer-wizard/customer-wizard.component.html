@@ -146,6 +146,7 @@
               <div class="option-desc">כבר יש לכם הסכם חתום? העלו אותו כקובץ</div>
             </button>
 
+            @if (legacyAgreements) {
             <button
               class="card agreement-option"
               [class.selected]="data.agreementMode === 'existing'"
@@ -155,6 +156,7 @@
               <div class="option-title">שיוך הסכם ממתין</div>
               <div class="option-desc">הלקוחה כבר חתמה מראש דרך קישור? שייכו את ההסכם החתום</div>
             </button>
+            }
           </div>
 
           @if (data.agreementMode === 'upload') {
