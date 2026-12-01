@@ -53,7 +53,7 @@ class PublicSigningTenancyTest {
 
     @BeforeEach
     void setUp() {
-        tenantA = newTenant();
+        tenantA = Tenant.FIRST_TENANT_ID; // LEGACY agreements exist only for tenant #1
         tokenA = bearerFor(tenantA);
         tokenB = bearerFor(newTenant());
         customerA = TenantContext.callAs(tenantA, () -> customerRepository.save(newCustomer()));
@@ -91,9 +91,8 @@ class PublicSigningTenancyTest {
         mvc.perform(post("/api/v1/public/sign/" + signingToken + "/complete")).andReturn(); // may 400 without upload; irrelevant
         jdbc.update("update signature_requests set status = 'signed', signed_at = now() where tenant_id = ?", tenantA);
 
-        String body = mvc.perform(get("/api/v1/agreements/unlinked").header("Authorization", tokenB))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(body).isEqualTo("[]");
+        mvc.perform(get("/api/v1/agreements/unlinked").header("Authorization", tokenB))
+                .andExpect(status().isNotFound());
     }
 
     private String createSignatureRequest(UUID customerId) throws Exception {

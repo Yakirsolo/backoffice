@@ -47,9 +47,12 @@ expect() { # expect CODE METHOD PATH [BODY]
 
 echo "smoke: $BASE as $EMAIL ($([ $WRITE = 1 ] && echo write || echo read-only))"
 
-TOKEN=$(call POST /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" | jq -r '.accessToken // empty')
+LOGIN=$(call POST /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}")
+TOKEN=$(echo "$LOGIN" | jq -r '.accessToken // empty')
 [ "$(status)" = 200 ] && [ -n "$TOKEN" ] || fail "login -> $(status)"
-ok "login"
+# LEGACY agreements exist only for tenant #1; an older backend without the flag offers them to everyone.
+LEGACY=$(echo "$LOGIN" | jq -r 'if (.user | has("legacyAgreements")) then .user.legacyAgreements else true end')
+ok "login (legacy agreements: $LEGACY)"
 
 case "$BASE" in https://*)  # the refresh cookie is Secure, so it only travels over HTTPS
   TOKEN=""
@@ -66,9 +69,14 @@ if [ -n "$EXPECT_CUSTOMERS" ] && [ "$COUNT" != "$EXPECT_CUSTOMERS" ]; then
   fail "expected $EXPECT_CUSTOMERS customers, got $COUNT"
 fi
 
-for path in /payments /meetings /dashboard /expenses /todos /agreements/unlinked; do
+for path in /payments /meetings /dashboard /expenses /todos; do
   expect 200 GET "$path"
 done
+if [ "$LEGACY" = true ]; then
+  expect 200 GET /agreements/unlinked
+else
+  expect 404 GET /agreements/unlinked   # LEGACY guard: agreements are tenant #1 only
+fi
 
 if [ "$COUNT" -gt 0 ]; then
   CID=$(echo "$CUSTOMERS" | jq -r '.[0].id')
@@ -91,11 +99,15 @@ if [ $WRITE = 1 ]; then
   [ -n "$TODO" ] || fail "POST /todos -> $(status)"
   ok "POST /todos"
   expect 204 DELETE "/todos/$TODO"
+  if [ "$LEGACY" = true ]; then
   SIGN=$(call POST /agreements/signature-requests \
     '{"customerName":"Smoke","customerIdNumber":"1","customerAddress":"a","program":"P","agreementDate":"2026-01-01"}' | jq -r '.token // empty')
   [ -n "$SIGN" ] || fail "POST /agreements/signature-requests -> $(status)"
   ok "POST /agreements/signature-requests"
   TOKEN=""; expect 200 GET "/public/sign/$SIGN"   # signer is not logged in
+  else
+    expect 404 POST /agreements/signature-requests '{"customerName":"Smoke","customerIdNumber":"1","customerAddress":"a","program":"P","agreementDate":"2026-01-01"}'
+  fi
 fi
 
 echo "SMOKE OK"

@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+// LEGACY - Doreen-only (tenant #1) agreement feature, planned for removal; guarded by legacy.LegacyAgreements.
 @RestController
 @RequestMapping("/api/v1/public/sign")
 @RequiredArgsConstructor

@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import {
   LucideCalendar,
@@ -39,10 +39,10 @@ export class ShellComponent {
 
   currentUser = this.authService.currentUser;
 
-  navItems: NavItem[] = [
+  private allNavItems: NavItem[] = [
     { label: 'דשבורד', path: '/dashboard' },
     { label: 'לקוחות', path: '/customers' },
-    { label: 'הסכמים', path: '/agreement' },
+    { label: 'הסכמים', path: '/agreement' }, // LEGACY: Doreen-only (tenant #1), see legacyAgreementsGuard
     { label: 'יומן', path: '/calendar' },
     { label: 'תשלומים', path: '/payments' },
     { label: 'הוצאות', path: '/expenses' },
@@ -50,6 +50,9 @@ export class ShellComponent {
     { label: 'אנליטיקה', path: '/analytics' },
     { label: 'הגדרות', path: '/settings' }
   ];
+
+  navItems = computed(() => this.allNavItems.filter(item =>
+    item.path !== '/agreement' || this.currentUser()?.legacyAgreements === true));
 
   logout() {
     this.authService.logout().subscribe(() => this.router.navigate(['/login']));

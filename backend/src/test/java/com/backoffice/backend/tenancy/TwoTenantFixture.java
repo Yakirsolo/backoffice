@@ -38,7 +38,11 @@ public class TwoTenantFixture {
     public TenantData create() {
         Tenant tenant = new Tenant();
         tenant.setName("Fixture " + UUID.randomUUID());
-        UUID tenantId = tenantRepository.save(tenant).getId();
+        return createIn(tenantRepository.save(tenant).getId());
+    }
+
+    /** Same data set inside an existing tenant, e.g. Tenant.FIRST_TENANT_ID for the legacy agreement feature. */
+    public TenantData createIn(UUID tenantId) {
 
         AppUser user = new AppUser();
         user.setEmail("fixture-" + UUID.randomUUID() + "@test.local");
@@ -101,6 +105,8 @@ public class TwoTenantFixture {
             unlinked.setProgram("P");
             unlinked.setAgreementDate(LocalDate.of(2026, 1, 1));
             unlinked.setStorageKey("tenants/" + tenantId + "/leads/x/agreements/a.pdf");
+            unlinked.setContentType("application/pdf"); // a signed request always carries these (set on completion)
+            unlinked.setSizeBytes(1234L);
 
             return new TenantData(tenantId, bearer, cid, customer.getName(),
                     paymentRepository.save(payment).getId(),

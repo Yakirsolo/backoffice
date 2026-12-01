@@ -148,7 +148,9 @@ if [ -n "$FIRST_CUSTOMER" ]; then
   api "$TOKEN2" GET "/customers/$FIRST_CUSTOMER/payments" > /dev/null
   [ "$(cat "$WORK/status")" = 404 ] || die "coach 2 can list coach 1's payments ($(cat "$WORK/status"))"
 fi
-for path in /payments /meetings /expenses /todos /agreements/unlinked; do
+api "$TOKEN2" GET /agreements/unlinked > /dev/null
+[ "$(cat "$WORK/status")" = 404 ] || die "coach 2 can reach the LEGACY agreement feature ($(cat "$WORK/status"))"
+for path in /payments /meetings /expenses /todos; do
   [ "$(api "$TOKEN2" GET "$path" | jq 'map(select(.id)) | length')" -le 1 ] || die "coach 2 sees foreign rows on $path"
 done
 api "$TOKEN" GET /customers | jq -e "length == $CUSTOMERS" > /dev/null || die "coach 1 lost customers after coach 2 was created"

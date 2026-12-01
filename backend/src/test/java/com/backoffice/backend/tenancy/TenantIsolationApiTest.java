@@ -114,8 +114,9 @@ class TenantIsolationApiTest {
 
     @Test
     void signingLinkActsInItsOwnTenantEvenWhenAnotherCoachIsLoggedIn() throws Exception {
+        TenantData one = fixture.createIn(com.backoffice.backend.domain.entity.Tenant.FIRST_TENANT_ID);
         MvcResult created = call(HttpMethod.POST, "/agreements/signature-requests", "{\"customerName\":\"Signer\",\"customerIdNumber\":\"1\","
-                + "\"customerAddress\":\"a\",\"program\":\"P\",\"agreementDate\":\"2026-01-01\"}", a);
+                + "\"customerAddress\":\"a\",\"program\":\"P\",\"agreementDate\":\"2026-01-01\"}", one);
         String token = com.jayway.jsonpath.JsonPath.read(created.getResponse().getContentAsString(), "$.token");
         MvcResult view = call(HttpMethod.GET, "/public/sign/" + token, null, b); // B's bearer token attached
         assertThat(view.getResponse().getStatus()).isEqualTo(200);
@@ -168,9 +169,12 @@ class TenantIsolationApiTest {
         expect404(HttpMethod.DELETE, "/todos/" + b.todoId(), null);
         expect404(HttpMethod.POST, "/agreements/unlinked/" + b.unlinkedSignatureRequestId() + "/attach", "{\"customerId\":\"" + a.customerId() + "\"}");
         expect404(HttpMethod.DELETE, "/agreements/unlinked/" + b.unlinkedSignatureRequestId(), null);
-        expect404(HttpMethod.POST, "/agreements/unlinked/" + a.unlinkedSignatureRequestId() + "/attach", "{\"customerId\":\"" + b.customerId() + "\"}");
-        expect404(HttpMethod.POST, "/agreements/signature-requests", "{\"customerId\":\"" + b.customerId() + "\",\"customerName\":\"X\","
-                + "\"customerIdNumber\":\"1\",\"customerAddress\":\"a\",\"program\":\"P\",\"agreementDate\":\"2026-01-01\"}");
+        TenantData one = fixture.createIn(com.backoffice.backend.domain.entity.Tenant.FIRST_TENANT_ID);
+        assertThat(call(HttpMethod.POST, "/agreements/unlinked/" + one.unlinkedSignatureRequestId() + "/attach",
+                "{\"customerId\":\"" + b.customerId() + "\"}", one).getResponse().getStatus()).isEqualTo(404);
+        assertThat(call(HttpMethod.POST, "/agreements/signature-requests", "{\"customerId\":\"" + b.customerId() + "\",\"customerName\":\"X\","
+                + "\"customerIdNumber\":\"1\",\"customerAddress\":\"a\",\"program\":\"P\",\"agreementDate\":\"2026-01-01\"}", one)
+                .getResponse().getStatus()).isEqualTo(404);
         assertThat(jdbc.queryForObject("select count(*) from signature_requests where customer_id = ?", Long.class, b.customerId())).isZero();
         assertBUnchanged();
     }

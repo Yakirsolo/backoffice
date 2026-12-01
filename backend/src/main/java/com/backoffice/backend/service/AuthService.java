@@ -1,5 +1,6 @@
 package com.backoffice.backend.service;
 
+import com.backoffice.backend.legacy.LegacyAgreements;
 import com.backoffice.backend.domain.entity.AppUser;
 import com.backoffice.backend.domain.repository.UserRepository;
 import com.backoffice.backend.dto.auth.AuthResponse;
@@ -61,7 +62,8 @@ public class AuthService {
         AuthResponse response = new AuthResponse(
                 accessToken,
                 jwtService.getAccessTokenMinutes() * 60,
-                new AuthResponse.UserSummary(user.getId(), user.getEmail(), user.getName(), user.getRole().name())
+                new AuthResponse.UserSummary(user.getId(), user.getEmail(), user.getName(), user.getRole().name(),
+                        LegacyAgreements.isEnabledFor(user.getTenantId()))
         );
         return new TokenPair(response, newRefreshToken);
     }

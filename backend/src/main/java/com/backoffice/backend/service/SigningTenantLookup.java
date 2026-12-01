@@ -3,6 +3,7 @@ package com.backoffice.backend.service;
 import com.backoffice.backend.domain.entity.SignatureRequest;
 import com.backoffice.backend.domain.repository.SignatureRequestRepository;
 import com.backoffice.backend.exception.NotFoundException;
+import com.backoffice.backend.legacy.LegacyAgreements;
 import com.backoffice.backend.tenancy.TenantContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,7 @@ public class SigningTenantLookup {
     public UUID tenantForToken(String token) {
         return TenantContext.callAsRoot(() -> signatureRequestRepository.findByTokenHash(SignatureRequestService.hash(token)))
                 .map(SignatureRequest::getTenantId)
+                .filter(LegacyAgreements::isEnabledFor) // LEGACY: signing links only work for tenant #1 (Doreen)
                 .orElseThrow(() -> new NotFoundException("Signing link not found"));
     }
 }

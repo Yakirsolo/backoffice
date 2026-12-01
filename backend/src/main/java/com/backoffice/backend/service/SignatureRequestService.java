@@ -30,6 +30,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
+// LEGACY - Doreen-only (tenant #1) agreement feature, planned for removal; guarded by legacy.LegacyAgreements.
 @Service
 @RequiredArgsConstructor
 public class SignatureRequestService {
