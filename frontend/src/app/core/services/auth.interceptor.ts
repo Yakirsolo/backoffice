@@ -1,8 +1,8 @@
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { Router } from '@angular/router';
 import { catchError, switchMap, throwError } from 'rxjs';
 import { API_BASE_URL } from '../config/api-config';
+import { FULL_PAGE_NAVIGATE } from '../navigation/full-page-navigate';
 import { AuthService } from './auth.service';
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
@@ -11,7 +11,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   }
 
   const authService = inject(AuthService);
-  const router = inject(Router);
+  const fullPageNavigate = inject(FULL_PAGE_NAVIGATE);
   const token = authService.accessToken();
   const isAuthCall = req.url.includes('/auth/');
 
@@ -31,7 +31,8 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
             return next(retriedReq);
           }),
           catchError(refreshError => {
-            router.navigate(['/login']);
+            // Full page load so the expired user's cached data never shows to the next sign-in.
+            fullPageNavigate('/login');
             return throwError(() => refreshError);
           }),
         );
