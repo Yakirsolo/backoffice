@@ -1,5 +1,5 @@
 import { Component, computed, inject } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import {
   LucideCalendar,
   LucideChartColumn,
@@ -14,6 +14,7 @@ import {
   LucideSquareCheck,
   LucideUsers
 } from '@lucide/angular';
+import { FULL_PAGE_NAVIGATE } from '../../core/navigation/full-page-navigate';
 import { AuthService } from '../../core/services/auth.service';
 
 interface NavItem {
@@ -35,7 +36,7 @@ interface NavItem {
 })
 export class ShellComponent {
   private authService = inject(AuthService);
-  private router = inject(Router);
+  private fullPageNavigate = inject(FULL_PAGE_NAVIGATE);
 
   currentUser = this.authService.currentUser;
 
@@ -55,6 +56,8 @@ export class ShellComponent {
     item.path !== '/agreement' || this.currentUser()?.legacyAgreements === true));
 
   logout() {
-    this.authService.logout().subscribe(() => this.router.navigate(['/login']));
+    // Full page load (not router navigation) so cached data of this coach never shows to the next sign-in.
+    const leave = () => this.fullPageNavigate('/login');
+    this.authService.logout().subscribe({ complete: leave, error: leave });
   }
 }
